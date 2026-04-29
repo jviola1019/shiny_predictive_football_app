@@ -19,7 +19,7 @@
 # retrieval functions (particularly for NCAA) may require API keys – see
 # the cfbfastR documentation for details.
 required_pkgs <- c(
-  "shiny", "nflfastR", "cfbfastR", "ggplot2", "dplyr",
+  "shiny", "nflfastR", "nflreadr", "cfbfastR", "ggplot2", "dplyr",
   "tidyr", "scales", "DT", "glue", "bslib", "purrr"
 )
 
@@ -52,6 +52,11 @@ lapply(required_pkgs, function(pkg) {
 #' @return A data frame of plays with derived columns.
 load_play_data <- function(league, team, seasons) {
   if (league == "NFL") {
+    max_season <- nflreadr::most_recent_season()
+    seasons <- seasons[seasons <= max_season]
+    validate(
+      need(length(seasons) > 0, glue::glue("No NFL seasons available. Latest available season is {max_season}."))
+    )
     message(glue::glue("Downloading NFL play‑by‑play data for {paste(seasons, collapse=', ')}..."))
     pbp <- nflfastR::load_pbp(seasons)
     dat <- pbp %>%
@@ -75,11 +80,13 @@ load_play_data <- function(league, team, seasons) {
         )
       )
   } else {
+    max_season <- as.integer(format(Sys.Date(), "%Y"))
+    seasons <- seasons[seasons <= max_season]
+    validate(
+      need(length(seasons) > 0, glue::glue("No NCAA seasons available. Latest supported year is {max_season}."))
+    )
     message(glue::glue("Downloading NCAA play‑by‑play data for {paste(seasons, collapse=', ')}..."))
-    # loop across seasons because the API does not support multiple seasons at once
-    pbp <- purrr::map_dfr(seasons, function(yr) {
-      cfbfastR::cfbd_play_by_play(year = yr, epa = TRUE)
-    })
+    pbp <- cfbfastR::load_cfb_pbp(seasons = seasons, db = FALSE)
     dat <- pbp %>%
       dplyr::filter(offense_play == 1, offense %in% team, !is.na(epa), !is.na(yardline_100)) %>%
       dplyr::mutate(
@@ -271,8 +278,10 @@ server <- function(input, output, session) {
   # Generate team list UI dynamically based on league
   output$team_selector <- shiny::renderUI({
     if (input$league == "NFL") {
-      # nflfastR: team abbreviations dataset
-      teams <- nflfastR::teams_colors_logo %>% dplyr::arrange(team_name) %>% dplyr::pull(team_abbr)
+      # team abbreviations dataset is provided by nflreadr in recent releases
+      teams <- nflreadr::teams_colors_logos %>%
+        dplyr::arrange(team_name) %>%
+        dplyr::pull(team_abbr)
     } else {
       # cfbfastR: FBS team names; abbreviations vary so use school name for clarity
       info <- tryCatch({
