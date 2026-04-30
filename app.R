@@ -35,6 +35,46 @@ lapply(required_pkgs, function(pkg) {
 
 ### Helper functions -------------------------------------------------------
 
+get_latest_cfb_season <- function() {
+  if ("most_recent_cfb_season" %in% getNamespaceExports("cfbfastR")) {
+    return(cfbfastR::most_recent_cfb_season())
+  }
+  as.integer(format(Sys.Date(), "%Y")) - 1L
+}
+
+get_nfl_teams <- function() {
+  nflreadr::teams_colors_logos %>%
+    dplyr::arrange(team_name) %>%
+    dplyr::pull(team_abbr) %>%
+    unique()
+}
+
+get_ncaa_teams <- function() {
+  info <- tryCatch({
+    if ("cfbd_teams" %in% getNamespaceExports("cfbfastR")) {
+      cfbfastR::cfbd_teams()
+    } else {
+      cfbfastR::cfbd_team_info(only_fbs = FALSE)
+    }
+  }, error = function(e) {
+    data.frame(school = character())
+  })
+  team_col <- dplyr::case_when(
+    "school" %in% names(info) ~ "school",
+    "team" %in% names(info) ~ "team",
+    TRUE ~ NA_character_
+  )
+  if (is.na(team_col)) {
+    return(character())
+  }
+  info %>%
+    dplyr::filter(!is.na(.data[[team_col]]), .data[[team_col]] != "") %>%
+    dplyr::distinct(.data[[team_col]]) %>%
+    dplyr::arrange(.data[[team_col]]) %>%
+    dplyr::pull(.data[[team_col]]) %>%
+    unique()
+}
+
 #' Load play‑by‑play data for the specified league, team(s) and seasons.
 #'
 #' For NFL, nflfastR::load_pbp() downloads play‑by‑play data from the
@@ -283,14 +323,7 @@ server <- function(input, output, session) {
         dplyr::arrange(team_name) %>%
         dplyr::pull(team_abbr)
     } else {
-      # cfbfastR: FBS team names; abbreviations vary so use school name for clarity
-      info <- tryCatch({
-        cfbfastR::cfbd_team_info(only_fbs = TRUE)
-      }, error = function(e) {
-        # If API fails, provide placeholder list
-        data.frame(school = c("Alabama", "Tennessee", "Ohio State", "Clemson"))
-      })
-      teams <- info$school
+      teams <- get_ncaa_teams()
     }
     shiny::selectizeInput(
       inputId = "team",
