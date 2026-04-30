@@ -120,7 +120,7 @@ load_play_data <- function(league, team, seasons) {
         )
       )
   } else {
-    max_season <- get_latest_cfb_season()
+    max_season <- as.integer(format(Sys.Date(), "%Y"))
     seasons <- seasons[seasons <= max_season]
     validate(
       need(length(seasons) > 0, glue::glue("No NCAA seasons available. Latest supported year is {max_season}."))
@@ -318,7 +318,10 @@ server <- function(input, output, session) {
   # Generate team list UI dynamically based on league
   output$team_selector <- shiny::renderUI({
     if (input$league == "NFL") {
-      teams <- get_nfl_teams()
+      # team abbreviations dataset is provided by nflreadr in recent releases
+      teams <- nflreadr::teams_colors_logos %>%
+        dplyr::arrange(team_name) %>%
+        dplyr::pull(team_abbr)
     } else {
       teams <- get_ncaa_teams()
     }
@@ -502,6 +505,4 @@ server <- function(input, output, session) {
 
 ### Run the application ----------------------------------------------------
 
-if (interactive()) {
-  shinyApp(ui = ui, server = server)
-}
+shinyApp(ui = ui, server = server)
