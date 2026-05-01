@@ -37,6 +37,9 @@ jobs:
             any::purrr
             any::testthat
 
+      - name: Parse app
+        run: Rscript -e "invisible(parse(file='app.R')); cat('app parsed\\n')"
+
       - name: Source app
         run: Rscript -e "source('app.R', local=TRUE); cat('app sourced\\n')"
 
