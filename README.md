@@ -1,6 +1,6 @@
 # shiny_predictive_football_app
 
-Gridiron DNA Lab is a Shiny app for NFL and NCAA FBS offensive identity analysis. It uses football play-by-play data, so it avoids the prohibited assignment examples: Old Faithful, BAS 475 time-series content, and the Case 9 movie/video-game recommender data.
+Gridiron DNA Lab is a Shiny app for NFL and NCAA FBS offensive identity analysis. 
 
 ## Team Coverage
 
