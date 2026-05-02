@@ -55,11 +55,11 @@ verify_real_team <- function(label, dat, team) {
 }
 
 nfl_season <- get_latest_nfl_season()
-nfl <- load_play_data("NFL", seasons = nfl_season)
+nfl <- load_play_data("NFL", seasons = nfl_season, prefer_cache = FALSE)
 verify_real_team("NFL smoke OK", nfl, "ARI")
 
 cfb_season <- get_latest_cfb_season()
-cfb <- load_play_data("NCAA", seasons = cfb_season)
+cfb <- load_play_data("NCAA", seasons = cfb_season, prefer_cache = FALSE)
 verify_real_team("NCAA smoke OK", cfb, "Tennessee")
 
 cat("Real-data smoke complete:", "NFL", nfl_season, "NCAA", cfb_season, "\n")

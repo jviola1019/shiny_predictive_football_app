@@ -52,6 +52,16 @@ TEAM_REGISTRY_PATH <- if (any(file.exists(TEAM_REGISTRY_CANDIDATES))) {
   file.path("data", "team_registry.csv")
 }
 
+PLAY_DATA_CACHE_CANDIDATES <- c(
+  file.path("data", "play_data"),
+  file.path("..", "..", "data", "play_data")
+)
+PLAY_DATA_CACHE_DIR <- if (any(dir.exists(PLAY_DATA_CACHE_CANDIDATES))) {
+  PLAY_DATA_CACHE_CANDIDATES[dir.exists(PLAY_DATA_CACHE_CANDIDATES)][[1]]
+} else {
+  file.path("data", "play_data")
+}
+
 ### Team registry ----------------------------------------------------------
 
 read_team_registry <- function(path = TEAM_REGISTRY_PATH) {
@@ -196,6 +206,20 @@ season_sequence <- function(league, seasons, today = Sys.Date()) {
   clamped <- clamp_season_range(league, seasons, today)
   if (length(clamped) == 0) return(integer())
   seq(clamped[[1]], clamped[[2]])
+}
+
+cached_seasons_for_league <- function(league, cache_dir = PLAY_DATA_CACHE_DIR) {
+  if (!dir.exists(cache_dir)) return(integer())
+  files <- list.files(cache_dir, pattern = sprintf("^pbp_%s_[0-9]{4}\\.rds$", league))
+  if (length(files) == 0) return(integer())
+  as.integer(sub(sprintf("^pbp_%s_([0-9]{4})\\.rds$", league), "\\1", files))
+}
+
+available_app_seasons <- function(league, today = Sys.Date()) {
+  cached <- sort(cached_seasons_for_league(league), decreasing = TRUE)
+  if (length(cached) > 0) return(cached)
+  bounds <- get_season_bounds(league, today)
+  sort(bounds$min:bounds$max, decreasing = TRUE)
 }
 
 ### Normalization ----------------------------------------------------------
@@ -372,17 +396,39 @@ filter_to_current_teams <- function(dat, league) {
   dat %>% dplyr::filter(.data$team %in% allowed)
 }
 
-load_play_data <- function(league, team = NULL, seasons) {
+cached_play_data_path <- function(league, season, cache_dir = PLAY_DATA_CACHE_DIR) {
+  file.path(cache_dir, sprintf("pbp_%s_%s.rds", league, as.integer(season)))
+}
+
+load_cached_play_data <- function(league, seasons, cache_dir = PLAY_DATA_CACHE_DIR) {
+  paths <- vapply(seasons, function(season) cached_play_data_path(league, season, cache_dir), character(1))
+  if (!all(file.exists(paths))) return(NULL)
+  dplyr::bind_rows(lapply(paths, readRDS))
+}
+
+save_cached_play_data <- function(dat, league, season, cache_dir = PLAY_DATA_CACHE_DIR) {
+  if (!dir.exists(cache_dir)) dir.create(cache_dir, recursive = TRUE)
+  saveRDS(dat, cached_play_data_path(league, season, cache_dir), compress = "xz")
+  invisible(dat)
+}
+
+download_play_data <- function(league, seasons) {
+  if (league == "NFL") {
+    nflfastR::load_pbp(seasons) %>% normalize_nfl_pbp() %>% filter_to_current_teams("NFL")
+  } else {
+    cfbfastR::load_cfb_pbp(seasons = seasons) %>% normalize_ncaa_pbp() %>% filter_to_current_teams("NCAA")
+  }
+}
+
+load_play_data <- function(league, team = NULL, seasons, prefer_cache = TRUE) {
   seasons <- season_sequence(league, seasons)
   shiny::validate(shiny::need(length(seasons) > 0, glue::glue("No {league} seasons are available for that selection.")))
 
-  if (league == "NFL") {
-    message(glue::glue("Downloading NFL play-by-play data for {paste(seasons, collapse = ', ')}..."))
-    dat <- nflfastR::load_pbp(seasons) %>% normalize_nfl_pbp() %>% filter_to_current_teams("NFL")
-  } else {
-    message(glue::glue("Downloading NCAA play-by-play data for {paste(seasons, collapse = ', ')}..."))
-    dat <- cfbfastR::load_cfb_pbp(seasons = seasons) %>% normalize_ncaa_pbp() %>% filter_to_current_teams("NCAA")
+  dat <- if (isTRUE(prefer_cache)) load_cached_play_data(league, seasons) else NULL
+  if (is.null(dat)) {
+    dat <- download_play_data(league, seasons)
   }
+
   if (!is.null(team) && length(team) > 0) dat <- dat %>% dplyr::filter(.data$team %in% .env$team)
   dat
 }
@@ -936,6 +982,8 @@ body { background:#f5f7fb; color:#07101f; }
 .loading-spinner { width:16px; height:16px; border:3px solid rgba(255,255,255,.35); border-top-color:#72e36f; border-radius:50%; animation:spin .8s linear infinite; }
 .shiny-busy .loading-banner { display:flex; }
 @keyframes spin { to { transform:rotate(360deg); } }
+.shiny-disconnected-overlay { background:rgba(5,14,28,.84)!important; backdrop-filter:blur(2px); }
+.shiny-disconnected-overlay::before { content:'Connection paused. Refresh this browser tab, or restart the local app if this message stays visible.'; position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); max-width:420px; padding:18px 22px; border-radius:8px; background:#07192d; color:#fff; border:1px solid rgba(255,255,255,.25); box-shadow:0 16px 42px rgba(0,0,0,.32); font-size:15px; font-weight:800; line-height:1.35; text-align:center; }
 .about-copy { color:#d6deea; font-size:14px; line-height:1.45; }
 .main { padding:14px 18px 24px; }
 .topbar { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; }
@@ -984,13 +1032,23 @@ body { background:#f5f7fb; color:#07101f; }
 @media (max-width: 1100px) { .dashboard-shell { grid-template-columns:1fr; } .grid-main,.grid-bottom,.kpi-grid,.detail-grid{ grid-template-columns:1fr; } .sidebar{position:relative;} }
 "
 
-initial_bounds <- get_season_bounds("NCAA")
+initial_seasons <- available_app_seasons("NCAA")
 initial_team_choices <- get_team_choices("NCAA")
 initial_nfl_team_choices <- get_team_choices("NFL")
 
 ui <- shiny::fluidPage(
   theme = bslib::bs_theme(version = 5),
-  shiny::tags$head(shiny::tags$style(app_css)),
+  shiny::tags$head(
+    shiny::tags$style(app_css),
+    shiny::tags$script(shiny::HTML("
+      $(document).on('shiny:disconnected', function() {
+        document.body.classList.add('app-disconnected');
+      });
+      $(document).on('shiny:connected', function() {
+        document.body.classList.remove('app-disconnected');
+      });
+    "))
+  ),
   shiny::div(
     class = "dashboard-shell",
     shiny::div(class = "loading-banner", shiny::div(class = "loading-spinner"), shiny::span("Loading play-by-play data and rebuilding charts...")),
@@ -1013,7 +1071,7 @@ ui <- shiny::fluidPage(
           condition = "input.league == 'NFL'",
           shiny::selectInput("nfl_team", "Team", choices = initial_nfl_team_choices, selected = default_team_for_league("NFL", initial_nfl_team_choices), selectize = FALSE)
         ),
-        shiny::selectInput("season", "Season", choices = initial_bounds$min:initial_bounds$max, selected = initial_bounds$max),
+        shiny::selectInput("season", "Season", choices = initial_seasons, selected = initial_seasons[[1]]),
         shiny::selectInput("metric", "Metric (Heatmap)", choices = HEATMAP_METRICS, selected = "epa"),
         shiny::selectInput("situation_filter", "Situation Filter", choices = SITUATION_CHOICES, selected = "All Situations"),
         shiny::actionButton("refresh_data", "Refresh Dashboard", class = "refresh-btn"),
@@ -1078,8 +1136,8 @@ server <- function(input, output, session) {
   data_cache <- shiny::reactiveValues()
 
   shiny::observeEvent(input$league, {
-    bounds <- get_season_bounds(input$league)
-    shiny::updateSelectInput(session, "season", choices = bounds$min:bounds$max, selected = bounds$max)
+    seasons <- available_app_seasons(input$league)
+    shiny::updateSelectInput(session, "season", choices = seasons, selected = seasons[[1]])
   }, ignoreInit = FALSE)
 
   output$min_sample_text <- shiny::renderText(input$min_plays)

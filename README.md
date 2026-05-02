@@ -28,6 +28,20 @@ Rscript scripts/smoke_real_data.R
 
 `scripts/smoke_real_data.R` downloads real NFL and NCAA data and verifies Arizona and Tennessee have nonzero offensive plays, nonzero Third Down/Two-Minute/Other situation rows, completed heatmap rows, situation details, top buckets, manual metric/percentile agreement, and finite What-If projections with a zero-change baseline at the current pass rate.
 
+## Local Reconnect Notes
+
+If the browser shows a Shiny disconnect message during local development, first refresh `http://127.0.0.1:3838`. A disconnect usually means the browser websocket was tied to an old R session after a restart, or the R process was busy downloading play-by-play data. The deployed app should use bundled cached play data in `data/play_data/`; rebuild those cache files after model changes or before publishing:
+
+```r
+Rscript scripts/build_play_data_cache.R
+```
+
+If it stays disconnected locally, stop old `Rscript` app processes and start one clean app process:
+
+```r
+shiny::runApp(".", host = "127.0.0.1", port = 3838, launch.browser = TRUE)
+```
+
 ## Publishing
 
 Preferred submission for the +5 bonus is shinyapps.io. Run these from this project folder after the verification commands pass.
@@ -47,12 +61,19 @@ install.packages(c(
 ```r
 rsconnect::deployApp(
   appDir = ".",
+  appFiles = c(
+    "app.R",
+    "R/model_settings.R",
+    "data/team_registry.csv",
+    "data/play_data/pbp_NFL_2025.rds",
+    "data/play_data/pbp_NCAA_2025.rds"
+  ),
   appName = "gridiron-dna-lab",
   appTitle = "Gridiron DNA Lab"
 )
 ```
 
-`app.R`, `R/model_settings.R`, and `data/team_registry.csv` must all be in the deployed directory. After deployment, open the shinyapps.io URL, switch league/team/situation, confirm plots load, then submit that URL in the Canvas comment for the bonus-point method.
+`app.R`, `R/model_settings.R`, `data/team_registry.csv`, and the `data/play_data/*.rds` cache files must all be in the deployed directory. After deployment, open the shinyapps.io URL, switch league/team/situation, confirm plots load, then submit that URL in the Canvas comment for the bonus-point method.
 
 Fallback submission:
 
